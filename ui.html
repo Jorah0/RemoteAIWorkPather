@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pather</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Crect width='256' height='256' rx='56' fill='%23176b45'/%3E%3Cg fill='none' stroke-width='22'%3E%3Cpath d='M56 128h60l74-60' stroke='white'/%3E%3Cpath d='M116 128l74 60' stroke='%238fd3b1'/%3E%3C/g%3E%3Cg fill='white'%3E%3Ccircle cx='56' cy='128' r='26'/%3E%3Ccircle cx='194' cy='66' r='26'/%3E%3C/g%3E%3Ccircle cx='194' cy='190' r='26' fill='%238fd3b1'/%3E%3C/svg%3E">
+<style nonce="{{nonce}}">
+:root{color-scheme:light dark;--bg:light-dark(#f4f6f4,#141816);--card:light-dark(#fff,#1c211e);--line:light-dark(#d5dbd6,#333b36);
+--text:light-dark(#17201b,#e6ebe7);--soft:light-dark(#546159,#9aa69e);--on:light-dark(#176b45,#5cc792);--warn:light-dark(#8a5200,#e6b155);--bad:light-dark(#a3271f,#f0897f)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+main{max-width:960px;margin:0 auto;padding:24px 16px 64px}
+h1{font-size:22px;margin:0}h2{font-size:16px;margin:0 0 4px}
+header{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap;margin-bottom:16px}
+section{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px;margin-bottom:12px}
+p{margin:0 0 8px}.soft{color:var(--soft)}.free{color:var(--on)}.ai{color:var(--warn)}.busy,.used,.bad{color:var(--bad)}
+label.tick{display:flex;gap:10px;align-items:flex-start;padding:6px 0;min-height:32px}
+input[type=checkbox]{width:18px;height:18px;margin:2px 0 0;accent-color:var(--on);flex:none}
+.row{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:6px 0;border-top:1px solid var(--line);flex-wrap:wrap}
+.row>span:first-child{overflow-wrap:anywhere;min-width:0}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px;margin:8px 0;align-items:end}
+.pcs{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(280px,100%),1fr));gap:12px;margin-top:8px;align-items:start}
+.pc{border:1px solid var(--line);border-radius:6px;padding:12px;min-width:0;overflow-wrap:anywhere}.pc h3{font-size:15px;margin:0}.pc p{margin:4px 0 0}
+.bar{display:grid;grid-template-columns:1fr auto;gap:0 8px;font-size:13px;margin-top:6px}.bar meter{grid-column:1/-1;width:100%;height:10px}.bar b{font-weight:400;font-variant-numeric:tabular-nums}
+summary{cursor:pointer;padding:6px 0}details ul{margin:0;padding-left:18px;font-size:13px}
+.field{display:block}.field span{display:block;font-size:13px;color:var(--soft)}
+input:not([type=checkbox]),select,textarea{width:100%;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+.plain{border:0;padding:0}.plain p{margin:0;max-width:60ch}#mine.on{border-color:var(--bad)}
+button{font:inherit;color:var(--card);background:var(--on);border:0;border-radius:6px;padding:7px 14px;min-height:34px;cursor:pointer}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:2px solid var(--on);outline-offset:2px}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:5px 12px 5px 0;border-top:1px solid var(--line);vertical-align:top}th{color:var(--soft);font-weight:400;border:0}
+td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+#say:not(:empty){margin:0 0 12px}
+</style>
+<main>
+<header><h1>Pather</h1><span id="now" class="soft">Reading this computer…</span></header>
+<section id="mine"><div class="row plain"><div><h2 id="held">This computer takes AI work</h2><p class="soft" id="heldmore"></p></div><button id="hold">I'm using this computer</button></div></section>
+<div id="say" role="status"></div>
+
+<section><h2>Computers</h2><p class="soft" id="pcsnote">Reading the linked computers…</p><div class="pcs" id="pcs"></div></section>
+
+<section><h2>Who may ask</h2>
+<p>Apps on this computer. Each app chooses the computer it uses, in its own settings.</p>
+<label class="tick"><input type="checkbox" id="lend"><span>Apps on linked computers too<br><span class="soft">Only those you share with in Denwright. They can ask for answers, and see how this computer is doing: its load, memory and models, but no apps or prompts. They can't change, add or remove models.</span></span></label>
+</section>
+
+<section><h2>Open models</h2><div id="open"></div>
+<div class="grid"><label class="field"><span>Close after minutes without use (0: never)</span><input id="idle_min" type="number" min="0" max="1440"></label></div>
+<button id="close">Close the models Pather opened</button></section>
+
+<section><h2>Tune a model</h2><p class="soft">Makes a new model with these settings. The original stays as it is. Empty means the original's own value.</p>
+<form id="tune"><div class="grid"><label class="field"><span>Start from</span><select id="base" required></select></label>
+<label class="field"><span>New name</span><input id="name" required maxlength="64" placeholder="mymodel-calm" autocomplete="off" spellcheck="false"></label></div>
+<div class="grid" id="numbers"></div>
+<label class="field"><span>Instructions it always follows</span><textarea id="system" rows="3" maxlength="20000"></textarea></label>
+<p></p><button>Make the model</button></form></section>
+
+<section><h2>Recent requests</h2><div class="scroll" id="recent"></div></section>
+
+<section><h2>What counts as busy</h2><div class="grid">
+<label class="field"><span>Graphics card use by other work, %</span><input id="busy_gpu" type="number" min="1" max="100"></label>
+<label class="field"><span>After "I'm using this computer": minutes without load before AI may return</span><input id="hold_min" type="number" min="1" max="1440"></label>
+<label class="field"><span>Processor use, %</span><input id="busy_cpu" type="number" min="1" max="100"></label></div>
+<label class="field"><span>Programs whose work counts as AI, by the start of their name, with commas</span><input id="ai_programs" spellcheck="false"></label></section>
+
+<section><div class="row plain"><div><h2>Version <span id="version"></span></h2><p class="soft" id="newer"></p></div><button id="update">Look for a new version</button></div></section>
+</main>
+<script nonce="{{nonce}}">
+const $ = id => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const LOAD = { free: 'Free', ai: 'Busy with AI', busy: 'Busy', used: 'In use by its user' };
+const LABEL = { temperature: 'Temperature (lower is steadier)', top_p: 'Top P', min_p: 'Min P', top_k: 'Top K', repeat_penalty: 'Repeat penalty',
+  num_ctx: 'Context, tokens', num_predict: 'Longest answer, tokens (-1: no limit)', num_gpu: 'Layers on the graphics card', seed: 'Seed' };
+let S, busy = false;
+
+async function api(path, body) {
+  const r = await fetch('/pather/api/' + path, { method: body ? 'POST' : 'GET', headers: { 'X-Pather': '1' }, body: body && JSON.stringify(body) });
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error || 'That did not work.');
+  return d;
+}
+function say(text, bad) { $('say').textContent = text; $('say').className = bad ? 'bad' : 'soft'; }
+async function act(work, done) {
+  if (busy) return say('Still busy with the last one. Try again in a moment.', true);
+  busy = true;
+  try { await work(); say(done); } catch (e) { say(e.message, true); }
+  busy = false;
+  await load();
+}
+// one computer's readout; a linked one tells only while it lends
+const STATE = { off: "Can't be reached: it is off, or its link is closed.", slow: 'It did not answer in time: it is very busy, or it has just gone off.', private: 'Linked, but its user is not lending it now, so it tells nothing.', odd: 'It answers, but not with a readout. Install the newest Pather there.' };
+function bar(name, value, max, text) {
+  if (value === null) return el('div', { className: 'bar' }, el('span', { className: 'soft', textContent: name }), el('b', { textContent: "can't be read" }));
+  const m = el('meter', { min: 0, max: max || 1, value }); m.ariaLabel = `${name}: ${text}`;
+  return el('div', { className: 'bar' }, el('span', { className: 'soft', textContent: name }), el('b', { textContent: text }), m);
+}
+function pc(c, wasOpen) {
+  const box = el('div', { className: 'pc' }, el('h3', { textContent: c.name || 'This computer' })), line = (t, k = 'soft') => box.append(el('p', { className: k, textContent: t }));
+  if (c.state !== 'ok') { line(STATE[c.state]); return box; }
+  line(LOAD[c.load] + (c.load === 'used' && c.back_min !== null ? `. AI returns after ${c.back_min} more min without load` : ''), c.load);
+  const [other, ai, cpu] = c.numbers, [ram, all] = c.memory, { name, gb, used } = c.card, pct = (n, v) => bar(n, v, 100, `${v}%`);
+  box.append(pct('AI work', ai), pct('Graphics card, other work', other), pct('Processor, other work', cpu));
+  if (gb) box.append(bar('Graphics memory', used, gb, `${used} of ${gb} GB`));
+  if (all) box.append(bar('Memory', ram, all, `${ram} of ${all} GB`));
+  line(`Answers being made: ${c.active ?? '?'}`);
+  line(!c.ollama ? 'Ollama is closed. It starts with the next request.' : c.open.length ? `Open: ${c.open.map(m => m.name + (m.gb ? ` (${m.gb} GB)` : '')).join(', ')}` : 'No model is open.');
+  if (c.models.length) box.append(el('details', { open: wasOpen }, el('summary', { textContent: `Models it can run: ${c.models.length}` }), el('ul', {}, ...c.models.map(m => el('li', { textContent: m })))));
+  line([name, `Pather ${c.version}`].filter(Boolean).join(', '));
+  return box;
+}
+let reading = false, again = false;
+async function readout() {
+  if (reading) { again = true; return; }
+  reading = true;
+  try {
+    const all = await api('computers'), open = [...$('pcs').children].map(b => !!b.querySelector('details')?.open), focus = [...$('pcs').querySelectorAll('summary')].indexOf(document.activeElement);
+    $('pcs').replaceChildren(...all.map((c, i) => pc(c, open[i] || false)));
+    if (focus >= 0) $('pcs').querySelectorAll('summary')[focus]?.focus();
+    $('pcsnote').textContent = all.length > 1 ? 'Read again every 10 seconds while you look at this page.' : 'No linked computer shares with this one yet. Link it in Denwright, share it there, and tick "Apps on linked computers too" on its own Pather page.';
+  } catch { $('pcs').replaceChildren(); $('pcsnote').textContent = 'The computers could not be read. Trying again.'; }
+  reading = false;
+  if (again) { again = false; readout(); }
+}
+const save = (change) => act(() => api('settings', change), 'Saved.');
+const fill = (box, rows, none) => box.replaceChildren(...(rows.length ? rows : [el('p', { className: 'soft', textContent: none })]));
+const put = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v; };
+
+function show() {
+  const s = S.settings, [other, ai, cpu] = S.numbers;
+  $('now').className = S.ollama ? S.load : 'bad';
+  $('now').textContent = S.ollama ? `${LOAD[S.load]}. Graphics: ${other === null ? 'can\'t be read' : other + '%'}, processor: ${cpu}%, AI: ${ai}%.` : 'Ollama is not running. It starts with the next request.';
+  $('mine').className = S.held ? 'on' : '';
+  $('held').textContent = S.held ? (S.lend_only ? 'In use by you: nothing for linked computers' : 'In use by you: no AI here') : 'This computer takes AI work';
+  $('heldmore').textContent = S.held ? `Apps are told that this computer is in use. AI returns after ${s.hold_min} minutes without load (${S.calm_min} so far).${S.lend_only ? ' Apps here go straight to Ollama, so Pather cannot stop those.' : ''}`
+    : S.lend_only ? 'Ollama itself has the usual port, so apps here go straight to it. Quit Ollama from its tray icon and restart Pather to change that.'
+    : `The button stops AI here at once, and keeps it off until there was no load for ${s.hold_min} minutes.`;
+  $('hold').textContent = S.held ? 'Allow AI again' : "I'm using this computer";
+  $('version').textContent = S.version;
+  $('lend').checked = s.lend;
+  fill($('open'), S.open.map(m => el('div', { className: 'row' }, el('span', { textContent: m.name }),
+    el('span', { className: 'soft', textContent: m.ours ? 'Opened by Pather, closed when idle' : 'Already open, left alone' }))), 'No model is open.');
+  $('close').disabled = !S.open.some(m => m.ours);
+  for (const k of ['idle_min', 'hold_min', 'busy_gpu', 'busy_cpu']) put(k, s[k]);
+  put('ai_programs', s.ai_programs.join(', '));
+  if ([...$('base').options].map(o => o.text).join('\n') !== S.models.join('\n')) $('base').replaceChildren(...S.models.map(m => el('option', { textContent: m })));
+  if (!$('numbers').children.length) $('numbers').append(...Object.entries(S.tune).map(([k, [min, max]]) =>
+    el('label', { className: 'field' }, el('span', { textContent: LABEL[k] || k }), el('input', { type: 'number', name: k, min, max, step: /^(temp|top_p|min_p|repeat)/.test(k) ? 'any' : 1 }))));
+  const cell = (t, c = '') => el('td', { textContent: t, className: c });
+  $('recent').replaceChildren(S.recent.length ? el('table', {}, el('tr', {}, ...['Time', 'App', 'Model', 'Seconds'].map(t => el('th', { textContent: t }))),
+    ...S.recent.map(r => el('tr', {}, cell(new Date(r.time * 1000).toLocaleTimeString(), 'num'), cell(r.app), cell(r.model), cell(r.seconds ?? 'Running', 'num')))) : el('p', { className: 'soft', textContent: 'None since Pather started.' }));
+}
+async function load() {
+  try { S = await api('state'); show(); }
+  catch { $('now').className = 'bad'; $('now').textContent = 'Pather is not answering.'; }
+}
+$('lend').onchange = e => save({ lend: e.target.checked });
+for (const k of ['idle_min', 'hold_min', 'busy_gpu', 'busy_cpu']) $(k).onchange = e => save({ [k]: e.target.value === '' ? null : Number(e.target.value) });
+$('ai_programs').onchange = e => save({ ai_programs: e.target.value.split(',').map(x => x.trim()).filter(Boolean) });
+$('close').onclick = () => act(() => api('close', {}), 'Closed.');
+$('tune').onsubmit = e => {
+  e.preventDefault();
+  const parameters = Object.fromEntries([...$('numbers').querySelectorAll('input')].filter(i => i.value !== '').map(i => [i.name, Number(i.value)]));
+  const name = $('name').value.trim();
+  say('Making the model…');
+  act(() => api('tune', { base: $('base').value, name, parameters, system: $('system').value }), `${name} is ready. Choose it in any app.`);
+};
+$('hold').onclick = async () => {   // never waits for anything else this page is doing
+  const on = !S?.held;
+  try { await api('hold', { on }); say(on ? 'Stopped. This computer shows as in use.' : 'AI may run here again.'); } catch (e) { say(e.message, true); }
+  await load();
+  readout();
+};
+let newer;
+async function look(fresh) {
+  try {
+    newer = (await api('update', { fresh })).newer;
+    $('newer').textContent = newer ? `${newer} is ready to install.` : 'This is the newest version.';
+    $('update').textContent = newer ? `Install ${newer}` : 'Look for a new version';
+  } catch (e) { $('newer').textContent = fresh ? e.message : ''; }
+}
+$('update').onclick = async () => {
+  if (busy) return;
+  $('update').disabled = true;
+  if (!newer) { $('newer').textContent = 'Looking…'; await look(true); }
+  else try {
+    busy = true;
+    $('newer').textContent = 'Downloading and checking its signature…';
+    const d = await api('update', { apply: true });
+    $('newer').textContent = d.restarts ? `Installing ${d.installing}. This page returns by itself.` : `${d.installing} is being installed. It is used after you sign in to Windows again.`;
+    if (d.restarts) setTimeout(() => location.reload(), 15000);
+  } catch (e) { $('newer').textContent = e.message; }
+  busy = false;
+  $('update').disabled = false;
+};
+look(false);
+load().then(() => fetch('/pather/status')).then(load, () => {});   // Ollama starts for whoever looks, so its models are listed
+setInterval(() => { if (!document.hidden && !busy) load(); }, 5000);   // only while this page is looked at
+readout();
+setInterval(() => { if (!document.hidden) readout(); }, 10000);
+document.onvisibilitychange = () => { if (!document.hidden) readout(); };
+</script>
+</html>
