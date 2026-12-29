@@ -1,7 +1,7 @@
 """New versions of Pather, from its own GitHub releases. Looked for only when its page is open or its user asks."""
-import base64, hashlib, json, os, pathlib, re, secrets, shutil, subprocess, time
+import hashlib, json, os, pathlib, re, secrets, shutil, subprocess, time
 
-REPO, ASSET = "Jorah0/RemoteAIWorkPather", "Pather-Setup.exe"
+REPO, ASSET, SIG = "Jorah0/RemoteAIWorkPather", "Pather-Setup.exe", "Pather-Setup.exe.sig"
 CERT = (pathlib.Path(__file__).resolve().parent / "pather.cer")
 os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"   # a gh.exe among the downloads is not GitHub's
 CERT = CERT.read_bytes() if CERT.exists() else b""   # the public half: what an update must be signed with
@@ -28,21 +28,17 @@ def version(text):
 
 
 def read(said, mine):
-    """The release GitHub names, when it is finished, newer, and has a checksum for its file; else None."""
+    """The tag of the release GitHub names, when it is finished, newer, and has the program and its signature; else None."""
     if not isinstance(said, dict) or said.get("draft") or said.get("prerelease"):
         return None
     tag = said.get("tag_name")
     if not isinstance(tag, str) or not tag.startswith("v") or not version(tag) or version(tag) <= version(mine):
         return None
-    for a in said.get("assets") or []:
-        m = re.fullmatch(r"sha256:([0-9a-f]{64})", str(a.get("digest")))
-        if a.get("name") == ASSET and m:
-            return {"tag": tag, "sha256": m[1]}
-    return None
+    return tag if {ASSET, SIG} <= {a.get("name") for a in said.get("assets") or []} else None
 
 
 def look(mine, fresh=False):
-    """The newer release or None. Once a day, unless asked."""
+    """The newer release's tag or None. Once a day, unless asked."""
     if fresh or time.time() - seen["at"] > 86400:
         code, out = run(gh(), "api", f"repos/{REPO}/releases/latest") if gh() else (1, b"")
         if code:   # no GitHub sign-in here: works when the repository is public
@@ -53,71 +49,47 @@ def look(mine, fresh=False):
     return seen["release"]
 
 
-def signature(file):
-    """(status, certificate, version) as Windows reads them from the file."""
-    code = ("$ErrorActionPreference='Stop'; $g = Get-AuthenticodeSignature -LiteralPath $env:PATHER_FILE; $g.Status; "
-            "if ($g.SignerCertificate) { [Convert]::ToBase64String($g.SignerCertificate.RawData) } else { '-' }; "
-            "$v = (Get-Item -LiteralPath $env:PATHER_FILE).VersionInfo; \"$($v.FileMajorPart).$($v.FileMinorPart).$($v.FileBuildPart)\"")
-    env = {k: v for k, v in os.environ.items() if k.lower() != "psmodulepath"} | {"PATHER_FILE": str(file)}
-    shell = pathlib.Path(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-    p = subprocess.run([shell, "-NoProfile", "-NonInteractive", "-EncodedCommand", base64.b64encode(code.encode("utf-16-le")).decode()],
-                       capture_output=True, text=True, timeout=60, env=env, creationflags=QUIET)
-    lines = p.stdout.split()
-    if p.returncode or len(lines) != 3:
-        raise ValueError("The signature could not be read. Nothing was changed.")
-    return lines[0], b"" if lines[1] == "-" else base64.b64decode(lines[1]), lines[2]
-
-
-def ends_signed(data):
-    """Whether a program's signature is the very end of the file. Windows still calls it intact when more was put after it."""
-    def num(at, size=4):
-        return int.from_bytes(data[at:at + size], "little")
-    head = num(60) + 24
-    kind = num(head, 2)
-    if data[:2] != b"MZ" or data[head - 24:head - 20] != b"PE\0\0" or kind not in (0x10b, 0x20b):
+def signed(sig, message, cert):
+    """Whether this certificate's key signed the message: RSA, PKCS #1 v1.5 with SHA-256, compared whole."""
+    m = re.search(rb"\x06\x09\x2a\x86\x48\x86\xf7\x0d\x01\x01\x01\x05\x00\x03\x82..\x00\x30\x82..\x02\x82(..)", cert, re.S)
+    if not m:
         return False
-    where = head + (144 if kind == 0x20b else 128)   # the table of certificates
-    at, size = num(where), num(where + 4)
-    if size < 16 or at + size != len(data) or num(at) != size or data[at + 8] != 0x30 or not data[at + 9] & 0x80:
-        return False
-    more = data[at + 9] & 0x7f   # the signature says its own length
-    left = data[at + 10 + more + int.from_bytes(data[at + 10:at + 10 + more], "big"):]
-    return len(left) < 8 and not any(left)
+    end = m.end() + int.from_bytes(m[1], "big")
+    n, e = int.from_bytes(cert[m.end():end], "big"), int.from_bytes(cert[end + 2:end + 2 + cert[end + 1]], "big")
+    size = (n.bit_length() + 7) // 8
+    want = b"\0\1" + b"\xff" * (size - 54) + b"\0" + bytes.fromhex("3031300d060960864801650304020105000420") + hashlib.sha256(message).digest()
+    return size >= 256 and e > 2 and len(sig) == size and pow(int.from_bytes(sig, "big"), e, n).to_bytes(size, "big") == want
 
 
-def prove(file, release, cert=None):
-    """ValueError unless this is the file GitHub named, signed with Pather's own certificate, and the version it is called."""
-    cert = CERT if cert is None else cert
+def statement(file, tag):
+    """What is signed: the whole file and the version it is, so nothing can be added and an old one can't be offered as new."""
     with open(file, "rb") as f:
-        if hashlib.file_digest(f, "sha256").hexdigest() != release["sha256"]:
-            raise ValueError("The download doesn't match GitHub's checksum. Nothing was changed.")
-    status, signer, ver = signature(file)
-    # UnknownError: intact, but its maker isn't in Windows' trusted list; which maker it must be is checked here
-    if not cert or status not in ("Valid", "UnknownError") or signer != cert:
-        raise ValueError("The download isn't signed by Pather's maker. Nothing was changed.")
-    if cert == CERT and not ends_signed(pathlib.Path(file).read_bytes()):
-        raise ValueError("Something was added to the download after it was signed. Nothing was changed.")
-    if version(ver) != version(release["tag"]):   # signed with the file: an old one can't be offered as new
-        raise ValueError("The download isn't the version it is called. Nothing was changed.")
+        return f"Pather update {tag} {hashlib.file_digest(f, 'sha256').hexdigest()}".encode()
+
+
+def prove(file, sig, tag, cert=None):
+    """ValueError unless Pather's own certificate signed this very file as this version."""
+    if not signed(pathlib.Path(sig).read_bytes(), statement(file, tag), CERT if cert is None else cert):
+        raise ValueError("The download isn't signed by Pather's maker as this version. Nothing was changed.")
 
 
 def apply(mine, home):
     """Downloads, checks and starts the new version's own setup, which takes this one's place."""
-    release = look(mine)
-    if not release:
+    tag = look(mine)
+    if not tag:
         raise ValueError("This is the newest version.")
     for old in pathlib.Path(home).glob("update-*"):
         shutil.rmtree(old, ignore_errors=True)
     folder = pathlib.Path(home, "update-" + secrets.token_hex(8))
     folder.mkdir(parents=True)
-    file = folder / ASSET
-    code = run(gh(), "release", "download", release["tag"], "-R", REPO, "-p", ASSET, "-D", str(folder), timeout=900)[0] if gh() else 1
-    if code or not file.exists():
-        code = run(curl(), "-fsSL", "--proto", "=https", "-m", "900", "-o", str(file),
-                   f"https://github.com/{REPO}/releases/download/{release['tag']}/{ASSET}", timeout=930)[0]
-    if code or not file.exists():
-        raise ValueError("The new version couldn't be downloaded. Nothing was changed.")
-    prove(file, release)
+    for name in (SIG, ASSET):
+        file = folder / name
+        code = run(gh(), "release", "download", tag, "-R", REPO, "-p", name, "-D", str(folder), timeout=900)[0] if gh() else 1
+        if code or not file.exists():
+            code = run(curl(), "-fsSL", "--proto", "=https", "-m", "900", "-o", str(file), f"https://github.com/{REPO}/releases/download/{tag}/{name}", timeout=930)[0]
+        if code or not file.exists():
+            raise ValueError("The new version couldn't be downloaded. Nothing was changed.")
+    prove(folder / ASSET, folder / SIG, tag)
     subprocess.Popen([str(file), "--silent"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                      creationflags=QUIET, env={k: v for k, v in os.environ.items() if not k.startswith("_PYI") and k != "_MEIPASS2"})
-    return release["tag"]
+    return tag

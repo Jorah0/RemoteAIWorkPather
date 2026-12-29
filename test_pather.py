@@ -820,43 +820,60 @@ class Readout(Base):
 
 
 class Updates(unittest.TestCase):
-    SAID = {"tag_name": "v1.2.0", "draft": False, "prerelease": False, "assets": [{"name": U.ASSET, "digest": "sha256:" + "a" * 64}]}
+    SAID = {"tag_name": "v1.2.0", "draft": False, "prerelease": False, "assets": [{"name": U.ASSET}, {"name": U.SIG}]}
 
-    def test_only_a_finished_newer_one_with_a_checksum(self):
-        self.assertEqual(U.read(self.SAID, "1.1.9"), {"tag": "v1.2.0", "sha256": "a" * 64})
+    def test_only_a_finished_newer_one_with_a_signature(self):
+        self.assertEqual(U.read(self.SAID, "1.1.9"), "v1.2.0")
         for bad in ({"draft": True}, {"prerelease": True}, {"tag_name": "v1.1.9"}, {"tag_name": "v1.2.0-x"}, {"tag_name": None}, {"assets": []},
-                    {"assets": [{"name": "Other.exe", "digest": "sha256:" + "a" * 64}]}, {"assets": [{"name": U.ASSET, "digest": None}]}):
+                    {"assets": [{"name": U.ASSET}]}, {"assets": [{"name": U.SIG}, {"name": "Other.exe"}]}):
             self.assertIsNone(U.read({**self.SAID, **bad}, "1.1.9"), bad)
 
-    @unittest.skipUnless(os.name == "nt", "Windows only")
-    def test_nothing_may_follow_the_signature(self):
-        real = (pathlib.Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe").read_bytes()
-        signed = next((p for p in (pathlib.Path(sys.executable), pathlib.Path(P.HERE, "dist", U.ASSET)) if p.exists() and U.ends_signed(p.read_bytes())), None)
-        self.assertIsNotNone(signed, "no program signed inside its file was found to test with")
-        good = signed.read_bytes()
-        self.assertFalse(U.ends_signed(good + b"\0" * 8))
-        at = int.from_bytes(good[60:64], "little") + 24
-        where = at + (144 if good[at:at + 2] == b"\x0b\x02" else 128)
-        size = int.from_bytes(good[where + 4:where + 8], "little") + 4096      # the table made larger, as the attack does
-        start = int.from_bytes(good[where:where + 4], "little")
-        more = bytearray(good + b"x" * 4096)
-        more[where + 4:where + 8] = more[start:start + 4] = size.to_bytes(4, "little")
-        self.assertFalse(U.ends_signed(bytes(more)))
-        self.assertFalse(U.ends_signed(b"MZ"))
-        self.assertIsInstance(real, bytes)
+    # made once with OpenSSL for this test: a certificate, and its signature of a file that holds "a program" as v1.2.0. The key was thrown away.
+    CERT = bytes.fromhex("3082030d308201f5a003020102021474d5dc7ec39e0b1081be142772e7ecad16637b48300d06092a864886f70d01010b050030163114301206035504030c0b506174686572207465737430"
+                         "1e170d3236313232383233353833365a170d3336313232353233353833365a30163114301206035504030c0b506174686572207465737430820122300d06092a864886f70d010101050003"
+                         "82010f003082010a0282010100b9ab39de924663d521c0ec7329f2ab33d8d524c7c92445e968c4b4170227b8159eef2bd5bbdde28152845cd165007fdddaf05ba6b103b00de3ab988cf300"
+                         "47afc1d7a553c32ef0ad236b8b0a88ac77e131912f9a4fc1b502634269b7ca44956a67414c4c5138173061c51960df04f2de008c93b94bcf3f6326dd04d9b758f22a2e9e00b3ac04367ede"
+                         "8cbd0ee95d09e920c96702c748527a28e13cb94ccd297994a40dc928521628ed85c4c4920e6d344bb0f6b8a820054bf88f04064ebc6d572e68cfafe69fae12f781b881f853610ccd76cde0"
+                         "77e1c437dbfdd8ae704fb7b553772e6efb5cd99797491440de692691881b124d2bc208faa9c3c90cb66424410203010001a3533051301d0603551d0e041604141737a05db0b165cc9adef0"
+                         "324884509f00a1f8ea301f0603551d230418301680141737a05db0b165cc9adef0324884509f00a1f8ea300f0603551d130101ff040530030101ff300d06092a864886f70d01010b050003"
+                         "82010100066c71677039b934571657616b70b236b66c8024cb52fdfb1c9bc3a57a2ca8e5bccb8c6111b619aa1087a760b7251898f84bd3ec9f78d2355c60e1c5b0ebdb374a9bc25b84735a"
+                         "0e4121c05c653540bbcd372d83a142741a9922c7b1bb32188a7f6b2e324793d966cbd014c94f23584be908b8ea3e0d5095be47ce64ae876e3d237e119ef494fa00e1aa10212119258ccce2"
+                         "68546d6158bf3aa6a2d8f0c7fcd61caea7f10d47fc6ab0448f5276d9503cbcb9cc713f2c18347588effd43bf32dbec6a24007ae24748260ffd44ffb3f10ec146f855856709d9df83b639a9"
+                         "c0cee5b00a0c28098c2839d57bfacf4d42f609cfad7dd8ddc1d64582c3094f126f1d93")
+    GOOD = bytes.fromhex("3a48eea9de4231cd3e9c3a2b07c542fb717c50a014d09cbfec495d27197e0d4177e91ff4c8648ffd68913b01488acf8c452397e3f3effa9990ce51e0a091ddaa0d55f673d20d2747be8dc3"
+                         "fdfc275a069901b030d61b0677041401a7fe1be76c88a5c14f63d7d74256f4bebd765be1ed1794570307dc51c75801ae0d5f77ed39329ba61c13f6beedacad636f656d0cb9e19ba6ddf0a2"
+                         "92907139ee0b118f127b614bf645f2dfef36f6974bfed45273afbef300cebd5631e5390530bba59afdea736a700b0f4c0fdeeb14c7c2b72665fa1bc89b9d95da97d2ef474d538bb0b1e776"
+                         "493423515739f1138009b655f23872023384b5b03687542684169f47ddf9ec")
 
-    @unittest.skipUnless(os.name == "nt", "Windows only")
-    def test_a_file_must_prove_itself(self):
-        """Tried on a signed program of Windows itself."""
-        real = pathlib.Path(os.environ["SystemRoot"], "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-        sha = hashlib.sha256(real.read_bytes()).hexdigest()
-        status, signer, ver = U.signature(real)
-        self.assertEqual(status, "Valid")
-        U.prove(real, {"tag": "v" + ver, "sha256": sha}, signer)
-        for release, cert, why in (({"tag": "v" + ver, "sha256": "0" * 64}, signer, "checksum"), ({"tag": "v" + ver, "sha256": sha}, b"other", "signed"),
-                                   ({"tag": "v" + ver, "sha256": sha}, b"", "signed"), ({"tag": "v9.9.9", "sha256": sha}, signer, "version")):
-            with self.assertRaisesRegex(ValueError, why):
-                U.prove(real, release, cert)
+    def test_a_download_must_be_signed_whole_and_as_this_version(self):
+        d = pathlib.Path(tempfile.mkdtemp(dir=TEMP.name))
+        file, sig = d / "a.exe", d / "a.sig"
+
+        def proves(data=b"a program", signature=self.GOOD, tag="v1.2.0", cert=self.CERT):
+            file.write_bytes(data)
+            sig.write_bytes(signature)
+            try:
+                return U.prove(file, sig, tag, cert) is None
+            except ValueError:
+                return False
+        self.assertTrue(proves())
+        self.assertFalse(proves(data=b"a program" + b"\0" * 8), "something added")
+        self.assertFalse(proves(data=b"b program"))
+        self.assertFalse(proves(tag="v1.3.0"), "an old one offered as new")
+        self.assertFalse(proves(cert=U.CERT), "somebody else's signature")
+        self.assertFalse(proves(cert=b""))
+        for bad in (b"", b"\0" * len(self.GOOD), b"\0" * (len(self.GOOD) - 1) + b"\1", self.GOOD + b"\0", b"\0" + self.GOOD, self.GOOD[:-1] + bytes([self.GOOD[-1] ^ 1])):
+            self.assertFalse(proves(signature=bad), bad[:4])
+
+    def test_nothing_is_started_without_proof(self):
+        def run(*args, **k):   # GitHub, as somebody who may write there but has no key would fill it
+            at = pathlib.Path(args[args.index("-o") + 1])
+            at.write_bytes(b"x" * 384)
+            return 0, b""
+        with unittest.mock.patch.multiple(U, look=lambda mine: "v9.0.0", gh=lambda: None, run=run), unittest.mock.patch.object(U.subprocess, "Popen") as started:
+            with self.assertRaisesRegex(ValueError, "signed"):
+                U.apply("1.0.0", tempfile.mkdtemp(dir=TEMP.name))
+        started.assert_not_called()
 
 
 @unittest.skipUnless(os.name == "nt", "Windows only")

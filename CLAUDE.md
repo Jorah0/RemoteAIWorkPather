@@ -10,4 +10,5 @@ Read README.md first: it is also the contract that other apps rely on ("For apps
   take an update that Pather's certificate did not sign; put the key anywhere but the Windows store.
 - Colibri's gate imports `pather.py` (`Receiver`, `serve`, `lend_too`, `adopt`): run its `test_pather_front.py` after changing those.
 - Denwright writes `ollama-links.json` and brings linked computers to port 11436: its `Receiver.cs` relies on both.
-- A release: raise `VERSION` in `pather.py`, `python build.py`, then publish `Pather-Setup.exe` as a GitHub release `v<VERSION>`.
+- A release: raise `VERSION` in `pather.py`, `python build.py`, then publish both files of `dist` (`Pather-Setup.exe` and `Pather-Setup.exe.sig`) as a GitHub release `v<VERSION>`:
+  without the second one no installed copy takes it.

@@ -1,10 +1,10 @@
 """Builds, signs and tries dist/Pather-Setup.exe:  python build.py        (needs PyInstaller)
 It is the program and its installer in one file."""
-import http.client, json, os, pathlib, shutil, socket, subprocess, sys, tempfile, time
+import base64, hashlib, http.client, json, os, pathlib, socket, subprocess, sys, tempfile, time
 import pather, update
 
 HERE = pathlib.Path(__file__).resolve().parent
-EXE, CER = HERE / "dist" / update.ASSET, HERE / "pather.cer"
+EXE, SIG, CER = HERE / "dist" / update.ASSET, HERE / "dist" / update.SIG, HERE / "pather.cer"
 SIGN = pathlib.Path.home() / ".claude" / "hooks" / "signed-push.py"
 UNUSED = ["ssl", "_ssl", "tkinter", "unittest", "pydoc", "sqlite3", "lzma", "bz2", "decimal", "_decimal", "multiprocessing", "asyncio", "xml", "test", "setuptools", "pip",
           "numpy", "PIL"]
@@ -40,6 +40,19 @@ def build():
     subprocess.run([sys.executable, str(SIGN), "sign", *([] if CER.exists() else ["--new"]), "--as", "Pather", str(EXE)], check=True)
 
 
+def powershell(script, **env):
+    env = {k: v for k, v in os.environ.items() if k.lower() != "psmodulepath"} | env
+    p = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference='Stop'; " + script], capture_output=True, text=True, env=env, check=True)
+    return base64.b64decode(p.stdout)
+
+
+def sign_update():
+    """The signature an installed copy asks for: of the whole file and its version. The key is used inside the Windows store."""
+    SIG.write_bytes(powershell("$c = Get-Item ('Cert:\\CurrentUser\\My\\' + $env:THUMB); $k = [Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPrivateKey($c); "
+                               "[Convert]::ToBase64String($k.SignData([Text.Encoding]::ASCII.GetBytes($env:SAID), 'SHA256', [Security.Cryptography.RSASignaturePadding]::Pkcs1))",
+                               THUMB=hashlib.sha1(CER.read_bytes()).hexdigest().upper(), SAID=update.statement(EXE, "v" + pather.VERSION).decode()))
+
+
 def try_it():
     """The built file, on ports and folders of its own: it starts, shows its page, and would take itself as an update."""
     with socket.create_server(("127.0.0.1", 0)) as s:
@@ -66,8 +79,7 @@ def try_it():
         finally:
             if p.poll() is None:
                 p.kill()
-    import hashlib
-    update.prove(EXE, {"tag": "v" + pather.VERSION, "sha256": hashlib.sha256(EXE.read_bytes()).hexdigest()}, CER.read_bytes())
+    update.prove(EXE, SIG, "v" + pather.VERSION, CER.read_bytes())
     print("signed, and an installed copy would take it as an update")
 
 
@@ -75,8 +87,8 @@ if __name__ == "__main__":
     if "--try" in sys.argv:   # only what is built already
         sys.exit(try_it())
     build()
-    signer = update.signature(EXE)[1]
     if not CER.exists():   # the first time: its own certificate has to be inside it
-        CER.write_bytes(signer)
+        CER.write_bytes(powershell("[Convert]::ToBase64String((Get-AuthenticodeSignature -LiteralPath $env:FILE).SignerCertificate.RawData)", FILE=str(EXE)))
         build()
+    sign_update()
     try_it()

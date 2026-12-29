@@ -56,6 +56,15 @@ base = route(address, model)   # just before each request; then ask base + "/api
 **Expect it to be taken back.** When its user presses the button, a request ends with 503 or a cut connection: call `failed(base)`, so that it is
 left alone for a minute, and ask this computer (`HERE`) once instead.
 
+**Through ZeroClaw or Slipway instead.** An app can also leave the choice to one of these; both run on this computer and ask Ollama through Pather in the end.
+
+| | address | what it does |
+|---|---|---|
+| ZeroClaw Labs | `http://127.0.0.1:11439`, or with `/v1` for the OpenAI form | picks the model itself (`zeroclaw-auto`, `zeroclaw-coding`, ...). Text only, start it in ZeroClaw Labs under Connections, and it asks you before each answer |
+| Slipway | `http://127.0.0.1:11440/v1`, with the key from its AI page | follows your names and rules: any provider, ZeroClaw, or the best PC through Pather. Switch it on under AI |
+
+Set that address as it is; `route()` leaves it unchanged.
+
 `GET /pather/status`, on this computer and through a link:
 
 ```json

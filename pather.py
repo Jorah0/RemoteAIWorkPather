@@ -1038,7 +1038,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         raise ValueError("An answer is being made. Try again when it is done.")
                     said.update(installing=update.apply(VERSION, r.home), restarts=r.own)
                 else:
-                    said["newer"] = (update.look(VERSION, isinstance(req, dict) and req.get("fresh") is True) or {}).get("tag")
+                    said["newer"] = update.look(VERSION, isinstance(req, dict) and req.get("fresh") is True)
             elif path == "/pather/api/quit" and r.own:
                 if r.active:
                     raise ValueError("An answer is being made. Try again when it is done.")
