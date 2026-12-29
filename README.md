@@ -65,6 +65,13 @@ left alone for a minute, and ask this computer (`HERE`) once instead.
 
 Set that address as it is; `route()` leaves it unchanged.
 
+**All tools at once.** Denwright tells the tools it starts where Ollama is. On its Wiring page, set the port of Ollama to 11439 (ZeroClaw) or 11440 (Slipway),
+and to 11434 to come back to Pather. It holds from a tool's next start. What that can't do:
+
+- Tools that need pictures, or a model of their own, can't use ZeroClaw.
+- Without a key, Slipway takes only Ollama's own language. For Scripty and Algorhythm, untick the wire and enter address and key in the tool. Hearsay can't send a key: use ZeroClaw or Pather.
+- A page in a browser that asks the AI by itself is refused by both.
+
 `GET /pather/status`, on this computer and through a link:
 
 ```json
